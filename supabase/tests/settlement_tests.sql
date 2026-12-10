@@ -527,16 +527,18 @@ begin
     'expected one shipment per seller';
 end $$;
 reset role;
-do $$
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000ad', false);
+do $
 declare
   o uuid := (select id from t_9 where k = 'allocation');
-  v uuid := (select vendor_id from public.order_items where order_id = (select id from t_9 where k = 'allocation') order by vendor_id limit 1);
 begin
-  assert public._allocated_order_component(o, v, 0) = 0,
-    'zero amount allocation is not zero';
-  assert public._allocated_order_component(o, v, 1.01) >= 0,
-    'discount allocation negative';
-end $$;
+  assert (select sum(public._seller_cod_allocation(o, vendor_id))
+          from (select distinct vendor_id from public.order_items where order_id = o and vendor_id is not null) sellers)
+         = (select total from public.orders where id = o),
+    'seller COD allocations do not reconcile to order total';
+end $;
+reset role;
 
 
 \echo 'S12b. zero-subtotal COD orders allocate delivery without division by zero'
