@@ -58,7 +58,7 @@ language plpgsql
 stable
 security definer
 set search_path = public
-as $
+as $$
 declare
   allocated numeric;
 begin
@@ -83,7 +83,7 @@ begin
   group by o.discount_total, o.delivery_charge;
 
   return coalesce(allocated, 0);
-end $;
+end $$;
 revoke all on function public._seller_cod_allocation(uuid, uuid) from public, anon;
 grant execute on function public._seller_cod_allocation(uuid, uuid) to authenticated;
 
