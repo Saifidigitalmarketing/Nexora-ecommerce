@@ -54,20 +54,38 @@ revoke all on function public._allocated_order_component(uuid, uuid, numeric) fr
 
 create or replace function public._seller_cod_allocation(p_order uuid, p_vendor uuid)
 returns numeric
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
-as $$
+as $
+declare
+  allocated numeric;
+begin
+  -- Admins may calculate any order; a rider may only calculate an order
+  -- currently assigned to that rider. This keeps the helper usable by the
+  -- rider workflow without exposing other customers' COD allocations.
+  if not public.is_admin()
+     and not exists (
+       select 1 from public.orders
+       where id = p_order and rider_id = auth.uid() and public.is_rider()
+     ) then
+    raise exception 'Not authorised' using errcode = '42501';
+  end if;
+
   select coalesce(sum(oi.line_total), 0)
-    - public._allocated_order_component(p_order, p_vendor, o.discount_total)
-    + public._allocated_order_component(p_order, p_vendor, o.delivery_charge)
+      - public._allocated_order_component(p_order, p_vendor, o.discount_total)
+      + public._allocated_order_component(p_order, p_vendor, o.delivery_charge)
+    into allocated
   from public.orders o
   left join public.order_items oi on oi.order_id = o.id and oi.vendor_id = p_vendor
   where o.id = p_order
   group by o.discount_total, o.delivery_charge;
-$$;
-revoke all on function public._seller_cod_allocation(uuid, uuid) from public, anon, authenticated;
+
+  return coalesce(allocated, 0);
+end $;
+revoke all on function public._seller_cod_allocation(uuid, uuid) from public, anon;
+grant execute on function public._seller_cod_allocation(uuid, uuid) to authenticated;
 
 create or replace function public._ensure_rider_shipments(p_order uuid)
 returns void
